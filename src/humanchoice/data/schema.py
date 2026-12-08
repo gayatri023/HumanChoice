@@ -54,6 +54,12 @@ class DatasetSpec:
     sort: bool = True
     allow_gaps: bool = False
     explode_blocks: bool = False
+    # Some source datasets omit an explicit trial column but store each participant's
+    # complete sequence contiguously. When enabled, trial is derived from source row
+    # order within participant after verifying that participant rows do not reappear.
+    trial_from_order: bool = False
+    # Additional source/canonical columns retained by validate_behaviour (e.g. arm rewards).
+    extra_columns: list[str] = field(default_factory=list)
     exclusions: dict[str, float] = field(default_factory=dict)
     provenance: dict[str, str] = field(default_factory=dict)
     sha256: str | None = None
@@ -79,9 +85,15 @@ class DatasetSpec:
         return json.dumps(asdict(self), indent=2, default=str)
 
     def check(self) -> None:
-        missing = [c for c in REQUIRED_COLUMNS if c not in self.columns]
+        required = [c for c in REQUIRED_COLUMNS if not (self.trial_from_order and c == "trial")]
+        missing = [c for c in required if c not in self.columns]
         if missing:
-            raise DataValidationError(f"spec.columns must map {list(REQUIRED_COLUMNS)}; missing {missing}")
+            hint = " (trial may be derived with trial_from_order=true)" if "trial" in missing else ""
+            raise DataValidationError(f"spec.columns must map {required}; missing {missing}{hint}")
+        if self.trial_from_order and "trial" in self.columns:
+            raise DataValidationError("map either columns.trial or set trial_from_order=true, not both")
+        if not isinstance(self.extra_columns, list) or any(not isinstance(c, str) or not c for c in self.extra_columns):
+            raise DataValidationError("extra_columns must be a list of non-empty column names")
         bad = set(self.columns) - set(REQUIRED_COLUMNS) - set(OPTIONAL_COLUMNS)
         if bad:
             raise DataValidationError(f"spec.columns has unknown canonical names {sorted(bad)}")
@@ -134,6 +146,23 @@ def load_dataset(spec: DatasetSpec | str | Path, verify_hash: bool = True) -> Lo
     if absent:
         raise DataValidationError(f"columns {absent} named in the spec are not in the file (found: {list(raw.columns)})")
     renamed = raw.rename(columns={src: canon for canon, src in spec.columns.items()})
+    if spec.trial_from_order:
+        # Derive within-participant trial indices only when each participant occupies
+        # one contiguous source block. This avoids silently stitching disjoint blocks
+        # together and preserves the audited source order.
+        participant = renamed["participant_id"].astype("string")
+        block_number = participant.ne(participant.shift()).fillna(True).cumsum()
+        n_blocks_per_participant = (
+            pd.DataFrame({"participant_id": participant, "_block": block_number})
+            .groupby("participant_id", sort=False)["_block"]
+            .nunique()
+        )
+        repeated = n_blocks_per_participant[n_blocks_per_participant > 1]
+        if not repeated.empty:
+            raise DataValidationError(
+                "cannot derive trial_from_order: participant rows are not contiguous in the source file"
+            )
+        renamed["trial"] = renamed.groupby("participant_id", sort=False).cumcount() + 1
     ds = BehaviouralDataset(
         renamed,
         choice_categories=tuple(spec.choice_categories),
@@ -143,6 +172,7 @@ def load_dataset(spec: DatasetSpec | str | Path, verify_hash: bool = True) -> Lo
         allow_gaps=spec.allow_gaps,
         reward_range=spec.reward_range,
         rescale_rewards=spec.rescale_rewards,
+        extra_columns=tuple(spec.extra_columns),
         explode_blocks=spec.explode_blocks,
     )
     raw_report = ds.report

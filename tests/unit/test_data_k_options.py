@@ -234,3 +234,87 @@ def test_missed_label_in_a_saved_file_is_recognised_as_missing_when_reloaded(tmp
     assert back.df["missed"].sum() == 1 and any("marked 1 rows" in s for s in back.report.steps)
     with pytest.raises(DataValidationError, match="missing"):  # not silently accepted under the strict default
         BehaviouralDataset.from_csv(f, choice_categories=CATS, reward_values=None)
+
+
+def test_dataset_spec_derives_trial_from_contiguous_source_order_and_keeps_extra_columns(tmp_path):
+    from humanchoice.data.schema import load_dataset
+
+    raw = pd.DataFrame(
+        {
+            "id": [10, 10, 10, 20, 20],
+            "choice": [1, np.nan, 2, 2, 1],
+            "reward": [12, np.nan, 18, 21, 14],
+            "rt": [500, np.nan, 700, 650, 800],
+            "payoff_group": [2, 2, 2, 3, 3],
+            "reward_c1": [12, 13, 11, 20, 19],
+            "reward_c2": [10, 14, 18, 21, 14],
+            "reward_c3": [3, 4, 5, 6, 7],
+            "reward_c4": [1, 2, 3, 4, 5],
+        }
+    )
+    csv_path = tmp_path / "raw.csv"
+    raw.to_csv(csv_path, index=False)
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(
+        json.dumps(
+            {
+                "name": "test_order_derived",
+                "path": "raw.csv",
+                "columns": {
+                    "participant_id": "id",
+                    "choice": "choice",
+                    "reward": "reward",
+                    "reaction_time": "rt",
+                    "condition": "payoff_group",
+                },
+                "choice_categories": ["1", "2", "3", "4"],
+                "trial_from_order": True,
+                "extra_columns": ["reward_c1", "reward_c2", "reward_c3", "reward_c4"],
+                "reward_range": [0, 98],
+                "rescale_rewards": True,
+                "missing": "mark",
+                "sort": False,
+                "allow_gaps": False,
+                "synthetic": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = load_dataset(spec_path)
+    assert loaded.dataset.df["trial"].tolist() == [1, 2, 3, 1, 2]
+    assert loaded.dataset.df["choice"].tolist() == ["1", "<missed>", "2", "2", "1"]
+    assert {"condition", "reaction_time", "reward_c1", "reward_c2", "reward_c3", "reward_c4"} <= set(loaded.dataset.df.columns)
+    assert loaded.dataset.df.loc[1, "reward"] == 0.0
+
+
+def test_dataset_spec_rejects_noncontiguous_participants_when_deriving_trial(tmp_path):
+    from humanchoice.data.schema import load_dataset
+
+    raw = pd.DataFrame(
+        {
+            "id": [10, 20, 10],
+            "choice": [1, 2, 1],
+            "reward": [12, 21, 18],
+        }
+    )
+    csv_path = tmp_path / "raw.csv"
+    raw.to_csv(csv_path, index=False)
+    spec_path = tmp_path / "spec.json"
+    spec_path.write_text(
+        json.dumps(
+            {
+                "name": "test_noncontiguous",
+                "path": "raw.csv",
+                "columns": {"participant_id": "id", "choice": "choice", "reward": "reward"},
+                "choice_categories": ["1", "2", "3", "4"],
+                "trial_from_order": True,
+                "missing": "mark",
+                "synthetic": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(DataValidationError, match="participant rows are not contiguous"):
+        load_dataset(spec_path)
