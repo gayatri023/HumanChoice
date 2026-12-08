@@ -1,0 +1,29 @@
+{
+  "_comment": "Local analysis specification for the public 4 Arm Bandit Task Dataset. The raw CSV is deliberately kept outside this repository. trial_from_order is enabled because the source has no trial column; source audits verified contiguous participant blocks and one common ordered 150 x 4 reward sequence within each payoff group. No participant-level exclusion rules are applied at ingestion; evaluate exclusions later as explicit sensitivity analyses.",
+  "name": "bahrami_navajas_4_arm_bandit_2014",
+  "path": "../../HumanChoice-research-data/DataAllSubjectsRewards.csv",
+  "columns": {
+    "participant_id": "id",
+    "choice": "choice",
+    "reward": "reward",
+    "reaction_time": "rt",
+    "condition": "payoff_group"
+  },
+  "choice_categories": ["1", "2", "3", "4"],
+  "trial_from_order": true,
+  "extra_columns": ["reward_c1", "reward_c2", "reward_c3", "reward_c4"],
+  "reward_range": [0, 98],
+  "rescale_rewards": true,
+  "missing": "mark",
+  "sort": false,
+  "allow_gaps": false,
+  "sha256": "ad5acb1d3206d5302e2233f9d7aa3cb2eb1d7eb59fdc2c9090710944daec1f0d",
+  "synthetic": false,
+  "provenance": {
+    "source_url": "https://osf.io/f3t2a/",
+    "citation": "Bahrami, B., & Navajas, J. (2020). 4 Arm Bandit Task Dataset [Data set]. Open Science Framework. https://doi.org/10.17605/OSF.IO/F3T2A",
+    "licence": "CC BY 4.0 International (licence shown in OSF project Metadata; the downloaded files are in the project root)",
+    "ethics_and_consent": "The OSF dataset description states that all participants consented, the experiment was approved by the UCL Research Ethics Committee (project 4223/001), and the dataset is anonymised.",
+    "task_description": "Four options; 150 trial positions; payoff groups 2, 3, and 4; participants had four seconds to respond and missed trials advanced without reward. Fintz et al. (2022) report rewards in the 0-98 point range and 965 participants in this dataset: https://doi.org/10.1038/s41598-022-08863-0. The source CSV has 965 participant IDs and four per-trial reward columns."
+  }
+}
