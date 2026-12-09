@@ -197,7 +197,11 @@ def score_q_learning(
         if pid not in params_by_participant:
             raise ValueError(f"no Q-learning parameters supplied for participant {pid}")
         params = params_by_participant[pid]
-        trajectory = model.trajectory(params, choices, rewards)
+        theta = np.asarray(
+            [params[name] for name in model.param_names],
+            dtype=np.float64,
+        )
+        trajectory = model.trajectory(theta, choices, rewards)
         predicted = np.argmax(trajectory["values"], axis=1)
         observed = trajectory["observed"]
         correct = (predicted == choices) & observed
