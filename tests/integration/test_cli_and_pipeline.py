@@ -178,3 +178,63 @@ def test_cli_refuses_a_non_synthetic_spec_whose_provenance_is_simply_omitted(tmp
     assert main(["fit", "--spec", str(spec), "--out", str(tmp_path / "o")]) == 3
     err = capsys.readouterr().err
     assert "Refusing to analyse" in err and "citation" in err
+
+
+def test_cli_builtin_bahrami_environment_resolves_dataset_and_condition():
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    from humanchoice.cli import _load_env_factory
+
+    rows = []
+    expected_first_rewards = {}
+
+    for condition, offset in (("2", 0), ("3", 20), ("4", 40)):
+        for participant_id in (f"p{condition}a", f"p{condition}b"):
+            for trial in range(1, 151):
+                base = offset + (trial % 20) + 1
+                rewards = (base, base + 1, base + 2, base + 3)
+
+                rows.append({
+                    "participant_id": participant_id,
+                    "condition": condition,
+                    "trial": trial,
+                    "reward_c1": rewards[0],
+                    "reward_c2": rewards[1],
+                    "reward_c3": rewards[2],
+                    "reward_c4": rewards[3],
+                })
+
+                if participant_id.endswith("a") and trial == 1:
+                    expected_first_rewards[condition] = rewards[0]
+
+    dataset = SimpleNamespace(df=pd.DataFrame(rows))
+
+    factory = _load_env_factory("bahrami_navajas", dataset)
+
+    assert factory.conditions == ("2", "3", "4")
+
+    rng = np.random.default_rng(42)
+
+    for condition in ("2", "3", "4"):
+        env = factory(condition=condition)
+        env.reset(rng)
+
+        actual_reward = env.step(0, rng)
+
+        assert actual_reward == pytest.approx(
+            expected_first_rewards[condition] / 98.0
+        )
+
+    # The hyphenated alias should resolve as well.
+    alias_factory = _load_env_factory("bahrami-navajas", dataset)
+    assert alias_factory.conditions == ("2", "3", "4")
+
+
+def test_cli_builtin_bahrami_environment_requires_dataset():
+    from humanchoice.cli import _load_env_factory
+    from humanchoice.data import DataValidationError
+
+    with pytest.raises(DataValidationError, match="requires a loaded dataset"):
+        _load_env_factory("bahrami_navajas")

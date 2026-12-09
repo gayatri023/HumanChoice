@@ -22,7 +22,7 @@ import pandas as pd
 
 import humanchoice
 from humanchoice.data import DatasetSpec, DataValidationError, load_dataset
-from humanchoice.envs import RestlessBandit
+from humanchoice.envs import RestlessBandit, make_bahrami_navajas_env_factory
 from humanchoice.pipelines import (
     default_ladder,
     run_empirical_analysis,
@@ -38,17 +38,36 @@ def _load(spec_path: str):
     return load_dataset(DatasetSpec.from_json(spec_path))
 
 
-def _load_env_factory(spec: str | None):
-    """Resolve ``package.module:callable`` to an environment factory (a zero-argument callable returning an environment)."""
+def _load_env_factory(spec: str | None, dataset=None):
+    """Resolve a built-in dataset environment or custom environment factory."""
     if not spec:
         return None
+
+    if spec in {"bahrami_navajas", "bahrami-navajas"}:
+        if dataset is None:
+            raise DataValidationError(
+                "the bahrami_navajas environment requires a loaded dataset"
+            )
+        try:
+            return make_bahrami_navajas_env_factory(dataset)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise DataValidationError(
+                f"cannot build Bahrami-Navajas schedule factory: {exc}"
+            ) from exc
+
     module, _, name = spec.partition(":")
     if not name:
-        raise DataValidationError("--env must look like 'package.module:callable'")
+        raise DataValidationError(
+            "--env must look like 'package.module:callable'"
+        )
+
     try:
         factory = getattr(importlib.import_module(module), name)
     except (ImportError, AttributeError) as exc:
-        raise DataValidationError(f"cannot import environment factory '{spec}': {exc}") from exc
+        raise DataValidationError(
+            f"cannot import environment factory '{spec}': {exc}"
+        ) from exc
+
     return factory
 
 
@@ -87,7 +106,7 @@ def cmd_fit(args: argparse.Namespace) -> int:
     kw = {
         "win_threshold": args.win_threshold, "n_starts": args.starts, "n_jobs": args.jobs, "max_participants": args.max_participants,
         "seed": args.seed, "banner": banner, "excluded": loaded.excluded, "spec_json": spec.to_json(),
-        "env_factory": _load_env_factory(getattr(args, "env", None)), "recovery_gate": gate,
+        "env_factory": _load_env_factory(getattr(args, "env", None), loaded.dataset), "recovery_gate": gate,
         "analysis_plan_path": getattr(args, "analysis_plan", None),
     }
     df = loaded.dataset.df
