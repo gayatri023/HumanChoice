@@ -39,3 +39,6 @@ Thumbs.db
 # Temporary experiment outputs
 _quick_output/
 _run_state/
+
+# Local research outputs
+results/
